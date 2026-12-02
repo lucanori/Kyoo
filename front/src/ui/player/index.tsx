@@ -25,7 +25,7 @@ import { showImages } from "~/models/utils/images";
 import { Head } from "~/primitives";
 import { useToken } from "~/providers/account-context";
 import { useLocalSetting } from "~/providers/settings";
-import { useDownload } from "~/ui/download";
+import { useDownload } from "~/ui/downloads/download";
 import { Info } from "~/ui/info";
 import { Remote } from "~/ui/remote";
 import { useSetting } from "~/ui/settings/base";
@@ -34,6 +34,7 @@ import {
 	type AppliedAndroidSource,
 	applyAndroidPlayerSource,
 	parseExplicitStartTime,
+	retainPlaybackSource,
 } from "./android-source";
 import { CastingScreen } from "./casting-screen";
 import { Controls, LoadingIndicator } from "./controls";
@@ -112,8 +113,19 @@ export const Player = () => {
 	// only read when the video changes, a download finishing midway would restart it
 	const download = useDownload(slug);
 	const file = download?.status === "done" ? download.file : null;
-	const [local, setLocal] = useState({ slug, file });
-	if (local.slug !== slug) setLocal({ slug, file });
+	const [local, setLocal] = useState({
+		slug,
+		file,
+		extras: download?.extras,
+		castFiles: download?.castFiles,
+	});
+	if (local.slug !== slug)
+		setLocal({
+			slug,
+			file,
+			extras: download?.extras,
+			castFiles: download?.castFiles,
+		});
 	const sign = local.file ? null : presign;
 	const [defaultPlayMode] = useLocalSetting<PlayMode>(
 		"playMode",
@@ -182,6 +194,7 @@ export const Player = () => {
 				.filter(
 					({ sub }) =>
 						sub.link &&
+						!local.file &&
 						(Platform.OS === "web" || mode === "hls" || sub.isExternal),
 				)
 				.map(({ sub, id }) => ({
@@ -193,13 +206,17 @@ export const Player = () => {
 					label: sub.title ?? "Unknown",
 					language: sub.language ?? "und",
 				})),
-			fonts: info.fonts.map((x) => withPresign(`${apiUrl}${x}`, sign)),
+			fonts: local.file
+				? (local.extras?.fonts ?? [])
+				: info.fonts.map((x) => withPresign(`${apiUrl}${x}`, sign)),
 			metadata: {
 				title: title ?? data.path,
 				artist: data.show?.name ?? undefined,
-				imageLink: images?.thumbnail
-					? withPresign(`${apiUrl}${images.thumbnail.high}`, sign)
-					: undefined,
+				imageLink:
+					local.extras?.poster ??
+					(images?.thumbnail
+						? withPresign(`${apiUrl}${images.thumbnail.high}`, sign)
+						: undefined),
 				hasPrev: !!data.previous?.video,
 				hasNext: !!data.next?.video,
 			},
@@ -220,6 +237,9 @@ export const Player = () => {
 					}`,
 				}),
 			},
+			...(local.file && {
+				castFiles: { ...local.castFiles, ...local.extras?.subtitles },
+			}),
 		};
 	}, [
 		apiUrl,
@@ -259,13 +279,29 @@ export const Player = () => {
 		viewRef,
 	});
 	const restartTime = recovery.restart?.startTime;
-	const playbackSource = useMemo(
+	const requestedPlaybackSource = useMemo(
 		() =>
 			source && restartTime != null
 				? { ...source, startTime: restartTime }
 				: source,
 		[source, restartTime],
 	);
+	// Follow upstream's progress-refresh behavior without masking a new seek,
+	// recovery attempt, or authentication context for the same URI.
+	const nextPlayback = {
+		source: requestedPlaybackSource,
+		scope: JSON.stringify([
+			apiUrl,
+			slug,
+			requestedStart,
+			recovery.restart?.key,
+		]),
+	};
+	const [appliedPlayback, setAppliedPlayback] = useState(nextPlayback);
+	const stablePlayback = retainPlaybackSource(appliedPlayback, nextPlayback);
+	if (stablePlayback !== appliedPlayback) setAppliedPlayback(stablePlayback);
+	const playbackSource =
+		Platform.OS === "android" ? requestedPlaybackSource : stablePlayback.source;
 
 	const appliedAndroidSourceRef = useRef<AppliedAndroidSource | null>(null);
 	const explicitStartTime = parseExplicitStartTime(requestedStart);
@@ -340,7 +376,7 @@ export const Player = () => {
 	};
 
 	useProgressObserver(
-		data && entry
+		data && entry && source
 			? { videoId: data.id, entryId: entry.id, kind: entry.kind }
 			: null,
 	);

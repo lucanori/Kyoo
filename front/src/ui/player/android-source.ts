@@ -90,10 +90,26 @@ export const areSubstantiveSourcesEqual = (a: Source, b: Source): boolean => {
 		areHeadersEqual(a.src.headers, b.src.headers) &&
 		areSubtitlesEqual(a.subtitles, b.subtitles) &&
 		areStringArraysEqual(a.fonts, b.fonts) &&
+		areHeadersEqual(a.castFiles ?? {}, b.castFiles ?? {}) &&
 		a.mixAudio === b.mixAudio &&
 		a.castId === b.castId &&
 		areCastCredentialsEqual(a, b)
 	);
+};
+
+type PlaybackSource = { source: Source | undefined; scope: string };
+
+export const retainPlaybackSource = (
+	previous: PlaybackSource,
+	next: PlaybackSource,
+): PlaybackSource => {
+	if (previous.scope !== next.scope) return next;
+	if (previous.source === next.source) return previous;
+	return previous.source &&
+		next.source &&
+		areSubstantiveSourcesEqual(previous.source, next.source)
+		? previous
+		: next;
 };
 
 // does the source actually loaded on the native player still represent

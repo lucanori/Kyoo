@@ -14,7 +14,8 @@ import {
 	useUniwind,
 } from "uniwind";
 import { KyooDataProvider, OfflineProvider } from "~/data";
-import { DownloadsProvider } from "~/ui/download";
+import { AlertProvider } from "~/primitives";
+import { DownloadsProvider } from "~/ui/downloads/download";
 import { AccountProvider } from "./account-provider";
 import { useLocalSetting } from "./settings";
 import { TranslationsProvider } from "./translations.native";
@@ -80,11 +81,13 @@ export const Providers = ({ children }: { children: ReactNode }) => {
 					<KyooDataProvider>
 						<AccountProvider>
 							<OfflineProvider>
-								<DownloadsProvider>
-									<PortalProvider>
-										<PlayerProvider>{children}</PlayerProvider>
-									</PortalProvider>
-								</DownloadsProvider>
+								<PortalProvider>
+									<AlertProvider>
+										<DownloadsProvider>
+											<PlayerProvider>{children}</PlayerProvider>
+										</DownloadsProvider>
+									</AlertProvider>
+								</PortalProvider>
 							</OfflineProvider>
 						</AccountProvider>
 					</KyooDataProvider>

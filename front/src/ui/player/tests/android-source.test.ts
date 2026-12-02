@@ -6,6 +6,7 @@ import {
 	areSubstantiveSourcesEqual,
 	isNativeSourceMatch,
 	parseExplicitStartTime,
+	retainPlaybackSource,
 } from "../android-source";
 
 const createFakePlayer = (initial?: {
@@ -34,6 +35,28 @@ const createFakePlayer = (initial?: {
 		assignments,
 	};
 };
+
+describe("retainPlaybackSource", () => {
+	it("keeps the applied start position on an ordinary progress refresh", () => {
+		const source = makeSource({ startTime: 10 });
+		const previous = { source, scope: "episode:requested-start:retry" };
+		const next = { ...previous, source: makeSource({ startTime: 12 }) };
+		expect(retainPlaybackSource(previous, next)).toBe(previous);
+	});
+
+	it("does not suppress an explicit seek, a recovery restart, or a credential change", () => {
+		const previous = {
+			source: makeSource({ startTime: 10 }),
+			scope: "initial",
+		};
+		const seek = { source: makeSource({ startTime: 24 }), scope: "seek" };
+		const recovery = { ...previous, scope: "recovery" };
+		const newSession = { ...previous, source: makeSource({ token: "other" }) };
+		expect(retainPlaybackSource(previous, seek)).toBe(seek);
+		expect(retainPlaybackSource(previous, recovery)).toBe(recovery);
+		expect(retainPlaybackSource(previous, newSession)).toBe(newSession);
+	});
+});
 
 const makeSource = (overrides?: {
 	slug?: string;

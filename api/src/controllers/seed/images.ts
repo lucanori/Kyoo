@@ -14,6 +14,7 @@ import { unnestValues } from "~/db/utils";
 import type { Image } from "~/models/utils";
 import { record } from "~/otel";
 import { getFile } from "~/utils";
+import { broadcast } from "~/websockets";
 
 const logger = getLogger();
 
@@ -21,14 +22,16 @@ export const imageDir = process.env.IMAGES_PATH ?? "/images";
 export const defaultBlurhash = "000000";
 
 export type ImageTask = {
-	id: string;
-	url: string;
+	// value written in the db rows, its blurhash is filled by `flushImageQueue`
+	// if the image was already downloaded.
+	image: Image;
 	targets: { table: string; column: string }[];
 };
 
 // this will only push a task to the image downloader service and not download it instantly.
 // this is both done to prevent too many requests to be sent at once and to make sure POST
-// requests are not blocked by image downloading or blurhash calculation
+// requests are not blocked by image downloading or blurhash calculation.
+// the returned image is shared by all calls with the same url.
 export const enqueueOptImage = (
 	imgQueue: ImageTask[],
 	img:
@@ -54,46 +57,40 @@ export const enqueueOptImage = (
 			),
 		).sql;
 
-	const req: ImageTask = {
-		id,
-		url: img.url,
-		targets: [
-			"table" in img
-				? {
-						// @ts-expect-error dialect is private
-						table: db.dialect.sqlToQuery(sql`${img.table}`).sql,
-						column: cleanupColumn(img.column),
-					}
-				: {
-						// @ts-expect-error dialect is private
-						table: db.dialect.sqlToQuery(sql`${img.column.table}`).sql,
-						column: sql.identifier(img.column.name).value,
-					},
-		],
-	};
+	const target =
+		"table" in img
+			? {
+					// @ts-expect-error dialect is private
+					table: db.dialect.sqlToQuery(sql`${img.table}`).sql,
+					column: cleanupColumn(img.column),
+				}
+			: {
+					// @ts-expect-error dialect is private
+					table: db.dialect.sqlToQuery(sql`${img.column.table}`).sql,
+					column: sql.identifier(img.column.name).value,
+				};
 
-	const existing = imgQueue.find((x) => x.id === id);
-	if (existing) existing.targets.push(...req.targets);
-	else imgQueue.push(req);
-
-	return {
-		id,
-		source: img.url,
-		blurhash: defaultBlurhash,
-	};
+	const existing = imgQueue.find((x) => x.image.id === id);
+	if (existing) {
+		existing.targets.push(target);
+		return existing.image;
+	}
+	const image: Image = { id, source: img.url, blurhash: defaultBlurhash };
+	imgQueue.push({ image, targets: [target] });
+	return image;
 };
 
 export const flushImageQueue = record(
 	"enqueueImages",
 	async (tx: Transaction, tasks: ImageTask[], priority: number) => {
 		if (!tasks.length) return;
-		await tx
+		const ret = await tx
 			.insert(images)
 			.select(
 				unnestValues(
 					tasks.map((x) => ({
-						id: x.id,
-						url: x.url,
+						id: x.image.id,
+						url: x.image.source,
 						targets: x.targets,
 						priority,
 					})),
@@ -111,7 +108,13 @@ export const flushImageQueue = record(
 					`,
 					targets: sql`${images.targets} || excluded.targets`,
 				},
-			});
+			})
+			.returning({ id: images.id, blurhash: images.blurhash });
+		// already downloaded images can directly be written with their blurhash by rows inserted after this.
+		for (const { id, blurhash } of ret) {
+			if (blurhash)
+				tasks.find((x) => x.image.id === id)!.image.blurhash = blurhash;
+		}
 		await tx.execute(sql`notify kyoo_image`);
 	},
 );
@@ -129,7 +132,20 @@ export const processImages = record(
 				// run 10 downloads at the same time,
 				const founds = await Promise.all([...new Array(10)].map(processOne));
 				// continue as long as there's one found (if it failed we wanna retry)
-				found = founds.includes(true);
+				found = founds.some((x) => x !== false);
+
+				const ready = founds.filter((x) => typeof x === "object");
+				if (ready.length) {
+					await broadcast(db, {
+						action: "updated",
+						kind: "image",
+						images: ready,
+					}).catch((e) =>
+						logger.error("Failed to broadcast ready images. error={error}", {
+							error: e,
+						}),
+					);
+				}
 			}
 			running = false;
 		}
@@ -186,11 +202,13 @@ const processOne = record("download", async () => {
 
 				// seeding transactions lock their rows before upserting their images (that we hold),
 				// never wait for rows or we could deadlock with them. we'll retry once they are done.
+				// `col->>'id'` is indexed on every image column, keep the expression in sync.
 				await tx.execute(sql`
-					update ${table} set ${column} = ${ret}
+					update ${table} set ${column} = ${ret}::jsonb
 					where ctid in (
 						select ctid from ${table}
-						where ${column}->'id' = to_jsonb(${img.id}::text)
+						where ${column}->>'id' = ${img.id}
+							and ${column} is distinct from ${ret}::jsonb
 						for update nowait
 					)
 				`);
@@ -205,6 +223,7 @@ const processOne = record("download", async () => {
 					downloadedAt: sql`now()`,
 				})
 				.where(eq(images.pk, img.pk));
+			return { id: img.id, blurhash };
 		} catch (err: any) {
 			// lock_not_available, a target row is being seeded. this isn't a failed attempt.
 			if (err.cause?.code === "55P03") return true;

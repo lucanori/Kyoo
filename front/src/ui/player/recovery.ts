@@ -172,6 +172,7 @@ export const classifyBrowserPlaybackError = (
 	if (
 		isExactly(MEDIA_ERR_NETWORK_MESSAGE) ||
 		isExactly("failed to fetch") ||
+		type === "fragLoadTimeOut" ||
 		(manifestFailure &&
 			(!status || status === "0" || TRANSIENT_GATEWAY_STATUS.has(status))) ||
 		matchesStart(HTTP_NETWORK_PATTERN) ||

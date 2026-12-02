@@ -1,0 +1,63 @@
+diff --git a/lib/commonjs/events.web.js b/lib/commonjs/events.web.js
+index 6ad8287b4b4c1b92dfe4c151b9bbe26ba9eba083..26c73e994a5880d9b347f3303283e3e31b077937 100644
+--- a/lib/commonjs/events.web.js
++++ b/lib/commonjs/events.web.js
+@@ -22,10 +22,13 @@ const eventMapper = {
+   }),
+   ...createEventMapper("error", _react.selectError, (cb, value, prev) => {
+     if (value?.error && value.error !== prev?.error) {
+-      // a segment failing to load is a hiccup, playback usually keeps
+-      // going: don't bother the app with those.
++      // The HLS adapter emits only fatal errors. Forward fatal fragment failures
++      // to the app so it can recover the stopped stream.
+       const details = value.error.context;
+-      if (details === "fragLoadTimeOut" || details === "fragLoadError") return;
++      if (details === "fragLoadTimeOut" || details === "fragLoadError") {
++        cb(details, value.error.message ?? "Unknown error");
++        return;
++      }
+       cb(value.error.message ?? "Unknown error", value.error.message ?? "Unknown error");
+     }
+   }),
+diff --git a/lib/module/events.web.js b/lib/module/events.web.js
+index a69c60a2319b3876f0268c9fa70cc64fef9d6dfc..f2536c44eb3dbe063175c8cf74352c078ea60e89 100644
+--- a/lib/module/events.web.js
++++ b/lib/module/events.web.js
+@@ -17,10 +17,13 @@ const eventMapper = {
+   }),
+   ...createEventMapper("error", selectError, (cb, value, prev) => {
+     if (value?.error && value.error !== prev?.error) {
+-      // a segment failing to load is a hiccup, playback usually keeps
+-      // going: don't bother the app with those.
++      // The HLS adapter emits only fatal errors. Forward fatal fragment failures
++      // to the app so it can recover the stopped stream.
+       const details = value.error.context;
+-      if (details === "fragLoadTimeOut" || details === "fragLoadError") return;
++      if (details === "fragLoadTimeOut" || details === "fragLoadError") {
++        cb(details, value.error.message ?? "Unknown error");
++        return;
++      }
+       cb(value.error.message ?? "Unknown error", value.error.message ?? "Unknown error");
+     }
+   }),
+diff --git a/src/events.web.tsx b/src/events.web.tsx
+index 74b41f2252910fa91b29656b808395f47b9ff130..94cf304e52d018daa66896ff294ca540812ef0bf 100644
+--- a/src/events.web.tsx
++++ b/src/events.web.tsx
+@@ -51,10 +51,13 @@ const eventMapper: EventMapperConfig = {
+ 	}),
+ 	...createEventMapper("error", selectError, (cb, value, prev) => {
+ 		if (value?.error && value.error !== prev?.error) {
+-			// a segment failing to load is a hiccup, playback usually keeps
+-			// going: don't bother the app with those.
++			// The HLS adapter emits only fatal errors. Forward fatal fragment failures
++			// to the app so it can recover the stopped stream.
+ 			const details = (value.error as MediaError).context;
+-			if (details === "fragLoadTimeOut" || details === "fragLoadError") return;
++			if (details === "fragLoadTimeOut" || details === "fragLoadError") {
++			  cb(details, value.error.message ?? "Unknown error");
++			  return;
++			}
+ 			cb(
+ 				value.error.message ?? "Unknown error",
+ 				value.error.message ?? "Unknown error",

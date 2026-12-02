@@ -7,6 +7,7 @@ import {
 	createRetryCoordinator,
 	type ErrorCategory,
 	getErrorRetry,
+	getRequiredPermissions,
 	isTransientOutageError,
 	type RetryCoordinator,
 } from "~/data/error-utils";
@@ -15,7 +16,7 @@ import "../global.css";
 import "~/fonts.web.css";
 import { Header, SafeAreaProviderCompat } from "expo-router/react-navigation";
 import { useCSSVariable } from "uniwind";
-import { canDownload } from "~/ui/download";
+import { canDownload } from "~/ui/downloads/download";
 import { NavbarProfile, NavbarTitle } from "~/ui/navbar";
 
 export function LayoutErrorBoundary({ error, retry }: ErrorBoundaryProps) {
@@ -97,6 +98,7 @@ function ErrorView({ error, retry }: ErrorBoundaryProps) {
 	const router = useRouter();
 	const category = classifyError(error);
 	const copy = ERROR_COPY[category];
+	const permission = getRequiredPermissions(error);
 	const isTransient = isTransientOutageError(error);
 	const [isRetrying, setIsRetrying] = useState(false);
 	const coordinatorRef = useRef<RetryCoordinator | null>(null);
@@ -137,7 +139,11 @@ function ErrorView({ error, retry }: ErrorBoundaryProps) {
 			<View accessibilityRole="alert" className="items-center">
 				<H1 className="mb-2 text-center text-xl">{t(copy.title as any)}</H1>
 				{copy.description && (
-					<P className="my-2 text-center">{t(copy.description as any)}</P>
+					<P className="my-2 text-center">
+						{permission
+							? t("errors.unauthorized", { permission })
+							: t(copy.description as any)}
+					</P>
 				)}
 			</View>
 			<Button

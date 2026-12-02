@@ -9,6 +9,7 @@ import {
 	createCacheRetry,
 	createRetryCoordinator,
 	getErrorRetry,
+	getRequiredPermissions,
 	isDefinitiveAuthError,
 	isTransientOutageError,
 	sleepWithAbort,
@@ -26,6 +27,22 @@ const { KyooEndpoint } = await import("./endpoint");
 const originalFetch = globalThis.fetch;
 const originalConsoleLog = console.log;
 const originalNavigator = globalThis.navigator;
+
+test("shows only string permissions from an authenticated denial", async () => {
+	const details = { required: ["core.read", null, "users.read", ""] };
+	const signedIn = makeEndpoint({ authToken: "fixture-token" });
+	expect(
+		getRequiredPermissions(await httpError(signedIn, 403, { details })),
+	).toBe("core.read, users.read");
+	expect(
+		getRequiredPermissions(await httpError(signedIn, 401, { details })),
+	).toBe("");
+	expect(
+		getRequiredPermissions(
+			await httpError(signedIn, 403, { details: { required: "not a list" } }),
+		),
+	).toBe("");
+});
 
 afterEach(() => {
 	globalThis.fetch = originalFetch;

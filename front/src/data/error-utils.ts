@@ -137,6 +137,19 @@ export function isTransientOutageError(error: unknown): boolean {
 	);
 }
 
+export function getRequiredPermissions(error: unknown): string {
+	if (!(error instanceof RetryableError) || error.key !== "forbidden")
+		return "";
+	const details: unknown = (error.inner as KyooError | undefined)?.details;
+	if (!details || typeof details !== "object" || !("required" in details))
+		return "";
+	return Array.isArray(details.required)
+		? details.required
+				.filter((item) => typeof item === "string" && item.length > 0)
+				.join(", ")
+		: "";
+}
+
 export function isDefinitiveAuthError(error: unknown): boolean {
 	const category = classifyError(error);
 	return (

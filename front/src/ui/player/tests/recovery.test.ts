@@ -73,6 +73,20 @@ describe("sanitizeErrorText", () => {
 });
 
 describe("classifyBrowserPlaybackError", () => {
+	it("recovers fatal HLS fragment timeouts without retrying fragment auth or missing-media errors", () => {
+		expect(
+			classifyBrowserPlaybackError("fragLoadTimeOut", "Unknown error"),
+		).toMatchObject({ category: "recoverable", reason: "network" });
+		expect(
+			classifyBrowserPlaybackError("fragLoadError", "HTTP Error 0"),
+		).toMatchObject({ category: "recoverable", reason: "network" });
+		expect(
+			classifyBrowserPlaybackError("fragLoadError", "HTTP Error 403"),
+		).toMatchObject({ category: "unsupported", reason: "auth" });
+		expect(
+			classifyBrowserPlaybackError("fragLoadError", "HTTP Error 404"),
+		).toMatchObject({ category: "unsupported", reason: "not-found" });
+	});
 	it.each([
 		"A network error (status 502) occurred while loading manifest",
 		"A network error (status 503) occurred while loading manifest",

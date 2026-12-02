@@ -1,4 +1,5 @@
 import {
+	__INTERNAL__,
 	useCache,
 	useCancelling,
 	useController,
@@ -86,6 +87,9 @@ export function useFetch<Data>(
 export function useFetch<Data>(query: QueryIdentifier<Data>): Data;
 export function useFetch<Data>(query: QueryIdentifier<Data>) {
 	const ctrl = useController();
+	// Match useSuspense's render snapshot; on native the controller ref
+	// can still point at the previous commit while this render throws.
+	const cacheState = __INTERNAL__.useCacheState();
 	const { endpoint, args } = useQueryEndpoint(
 		query,
 		query.schema,
@@ -94,7 +98,7 @@ export function useFetch<Data>(query: QueryIdentifier<Data>) {
 	const enabled = query.enabled !== false;
 	useSubscription(endpoint, enabled && query.refetchInterval ? args : null);
 	const cachedError = enabled
-		? ctrl.getError(endpoint, args, ctrl.getState())
+		? ctrl.getError(endpoint, args, cacheState)
 		: undefined;
 	if (cachedError) {
 		registerErrorRetry(
@@ -148,6 +152,7 @@ export const useCached = <Data>(query: QueryIdentifier<Data>) => {
 
 export const useInfiniteFetch = <Data>(query: QueryIdentifier<Data>) => {
 	const ctrl = useController();
+	const cacheState = __INTERNAL__.useCacheState();
 	const [schema, parser] = useMemo(
 		() =>
 			[
@@ -158,7 +163,7 @@ export const useInfiniteFetch = <Data>(query: QueryIdentifier<Data>) => {
 	);
 	const { endpoint, args } = useQueryEndpoint(query, schema, parser);
 	useSubscription(endpoint, query.refetchInterval ? args : null);
-	const cachedError = ctrl.getError(endpoint, args, ctrl.getState());
+	const cachedError = ctrl.getError(endpoint, args, cacheState);
 	if (cachedError) {
 		registerErrorRetry(
 			cachedError,
